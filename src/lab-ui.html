@@ -1,0 +1,155 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>SOL trade lab</title>
+<style>
+  :root{--bg:#06080b;--panel:#0c1016;--line:#161c25;--txt:#c8d3e0;--dim:#63707f;
+        --up:#22c79a;--dn:#ef5350;--accent:#4aa8ff;--warn:#f0b429}
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--txt);
+    font:13px/1.5 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace}
+  header{position:sticky;top:0;z-index:10;background:linear-gradient(180deg,#0d1219,#080b10);
+    border-bottom:1px solid var(--line);padding:12px 18px}
+  .row{display:flex;gap:22px;align-items:center;flex-wrap:wrap}
+  .brand{font-weight:700;letter-spacing:.14em;text-transform:uppercase;color:#fff;font-size:12px}
+  .brand span{color:var(--accent)}
+  .stat b{display:block;font-size:15px;color:#fff}
+  .stat i{font-style:normal;font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.09em}
+  .pos{color:var(--up)}.neg{color:var(--dn)}
+  .note{margin-left:auto;font-size:11px;color:var(--warn);max-width:430px;text-align:right;line-height:1.45}
+  main{padding:16px 18px 60px}
+  .ctrls{display:flex;gap:10px;align-items:center;margin-bottom:14px;flex-wrap:wrap}
+  select,input{background:#0f151d;border:1px solid var(--line);color:var(--txt);
+    border-radius:5px;padding:5px 8px;font:12px ui-monospace,monospace}
+  .feat{background:var(--panel);border:1px solid var(--line);border-radius:8px;
+    margin-bottom:12px;overflow:hidden}
+  .fhead{display:flex;align-items:center;gap:14px;padding:9px 13px;border-bottom:1px solid var(--line);
+    cursor:pointer}
+  .fhead h3{margin:0;font-size:13px;font-weight:600;color:#fff}
+  .badge{font-size:10px;padding:2px 7px;border-radius:10px;letter-spacing:.06em;text-transform:uppercase}
+  .real{background:rgba(34,199,154,.15);color:var(--up)}
+  .noise{background:rgba(120,130,145,.15);color:var(--dim)}
+  .fhead .spread{margin-left:auto;font-size:11px;color:var(--dim)}
+  table{width:100%;border-collapse:collapse;font-size:12px}
+  th{text-align:right;font-weight:500;color:var(--dim);font-size:10px;
+    text-transform:uppercase;letter-spacing:.07em;padding:7px 10px;border-bottom:1px solid var(--line)}
+  th:first-child{text-align:left}
+  td{padding:5px 10px;text-align:right;border-bottom:1px solid #0f141b}
+  td:first-child{text-align:left;color:var(--dim)}
+  .bar{position:relative;height:15px;background:#0f141b;border-radius:3px;min-width:110px}
+  .bar i{position:absolute;top:0;bottom:0;border-radius:3px}
+  .bar .zero{position:absolute;top:-2px;bottom:-2px;width:1px;background:#2a3340}
+  tr.strong td{background:rgba(74,168,255,.06)}
+  .hint{color:var(--dim);font-size:11px;margin:10px 0 18px;line-height:1.6}
+</style>
+</head>
+<body>
+<header>
+  <div class="row">
+    <div class="brand">trade <span>lab</span></div>
+    <div class="stat"><b id="s_sym">–</b><i>symbol</i></div>
+    <div class="stat"><b id="s_n">–</b><i>random trades</i></div>
+    <div class="stat"><b id="s_bars">–</b><i>candles</i></div>
+    <div class="stat"><b id="s_mean">–</b><i>mean R, all trades</i></div>
+    <div class="stat"><b id="s_ctrl">–</b><i>noise floor (t)</i></div>
+    <div class="note" id="note"></div>
+  </div>
+</header>
+<main>
+  <div class="ctrls">
+    <label>sort <select id="sort">
+      <option value="t">strongest effect first</option>
+      <option value="survive">survived the holdout first</option>
+      <option value="name">by name</option>
+    </select></label>
+    <label>show <select id="filter">
+      <option value="all">every feature</option>
+      <option value="real">only those above the noise floor</option>
+    </select></label>
+    <span class="hint" id="count"></span>
+  </div>
+  <div class="hint">
+    Each row is a slice of the data. <b>train</b> is the first 70% of history, where the
+    pattern was found; <b>holdout</b> is the last 30%, which took no part in the search.
+    A finding that only appears in the train column found nothing. The noise floor is the
+    strongest t-statistic produced by the same analysis run on randomly reassigned
+    outcomes — a bar every real result has to clear.
+  </div>
+  <div id="feats"></div>
+</main>
+<script>
+const D = /*__DATA__*/null;
+const $ = (id) => document.getElementById(id);
+const f2 = (x) => (x >= 0 ? '+' : '') + x.toFixed(3);
+const num = (x) => x.toLocaleString('sv-SE');
+
+function bestT(r) { return Math.max(...r.buckets.map((b) => Math.abs(b.train.t) || 0)); }
+function survived(r) {
+  // a bucket that was strong in train and kept its sign in the holdout
+  return r.buckets.some((b) => Math.abs(b.train.t) > D.maxControlT
+    && Math.sign(b.hold.mean) === Math.sign(b.train.mean)
+    && Math.abs(b.hold.t) > 2);
+}
+
+function render() {
+  $('s_sym').textContent = D.symbol + ' ' + D.interval;
+  $('s_n').textContent = num(D.trades);
+  $('s_bars').textContent = num(D.candles);
+  const m = $('s_mean');
+  m.textContent = f2(D.overall.mean) + 'R';
+  m.className = D.overall.mean > 0 ? 'pos' : 'neg';
+  $('s_ctrl').textContent = D.maxControlT.toFixed(2);
+  $('note').textContent = 'Costs of ' + D.costBps + ' bps are already taken out of every trade. '
+    + 'With ' + num(D.trades) + ' trades across ' + D.results.length
+    + ' features, extreme buckets are guaranteed to appear — that is what the noise floor is for.';
+
+  let rs = [...D.results];
+  const mode = $('sort').value;
+  if (mode === 't') rs.sort((a, b) => bestT(b) - bestT(a));
+  if (mode === 'name') rs.sort((a, b) => a.name.localeCompare(b.name, 'sv'));
+  if (mode === 'survive') rs.sort((a, b) => (survived(b) - survived(a)) || (bestT(b) - bestT(a)));
+  if ($('filter').value === 'real') rs = rs.filter((r) => bestT(r) > D.maxControlT);
+
+  $('count').textContent = rs.length + ' of ' + D.results.length + ' features shown';
+
+  const all = D.results.flatMap((r) => r.buckets.map((b) => b.train.mean));
+  const scale = Math.max(...all.map(Math.abs)) || 1;
+
+  $('feats').innerHTML = rs.map((r) => {
+    const bt = bestT(r), ok = survived(r);
+    const rows = r.buckets.map((b) => {
+      const w = (Math.abs(b.train.mean) / scale) * 50;
+      const col = b.train.mean >= 0 ? 'var(--up)' : 'var(--dn)';
+      const side = b.train.mean >= 0 ? 'left:50%' : 'right:50%';
+      const strong = Math.abs(b.train.t) > D.maxControlT;
+      const label = b.lo === b.hi ? String(+b.lo.toFixed(4))
+        : (+b.lo.toFixed(4)) + ' .. ' + (+b.hi.toFixed(4));
+      return '<tr class="' + (strong ? 'strong' : '') + '">'
+        + '<td>' + label + '</td>'
+        + '<td><div class="bar"><span class="zero" style="left:50%"></span>'
+        + '<i style="' + side + ';width:' + w + '%;background:' + col + '"></i></div></td>'
+        + '<td class="' + (b.train.mean >= 0 ? 'pos' : 'neg') + '">' + f2(b.train.mean) + '</td>'
+        + '<td>' + b.train.t.toFixed(2) + '</td>'
+        + '<td>' + num(b.train.n) + '</td>'
+        + '<td class="' + (b.hold.mean >= 0 ? 'pos' : 'neg') + '">' + f2(b.hold.mean) + '</td>'
+        + '<td>' + b.hold.t.toFixed(2) + '</td>'
+        + '<td>' + num(b.hold.n) + '</td></tr>';
+    }).join('');
+    return '<div class="feat"><div class="fhead">'
+      + '<h3>' + r.name + '</h3>'
+      + '<span class="badge ' + (ok ? 'real' : 'noise') + '">'
+      + (ok ? 'survived the holdout' : bt > D.maxControlT ? 'strong in train only' : 'within noise')
+      + '</span>'
+      + '<span class="spread">best |t| ' + bt.toFixed(2) + '</span></div>'
+      + '<table><thead><tr><th>bucket</th><th></th><th>train R</th><th>t</th><th>n</th>'
+      + '<th>holdout R</th><th>t</th><th>n</th></tr></thead><tbody>'
+      + rows + '</tbody></table></div>';
+  }).join('');
+}
+$('sort').onchange = render;
+$('filter').onchange = render;
+render();
+</script>
+</body>
+</html>

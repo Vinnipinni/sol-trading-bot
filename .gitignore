@@ -1,0 +1,12 @@
+# generated data — re-fetched and re-computed on demand
+cache/
+reports/
+logs/
+sr-state.json
+
+# secrets
+.env
+.env.*
+
+node_modules/
+.DS_Store

@@ -1,0 +1,17 @@
+{
+  "name": "sol-trading-bot",
+  "version": "0.1.0",
+  "type": "module",
+  "private": true,
+  "description": "Support/resistance range strategy for SOL — backtester, research lab and paper-trading bot",
+  "scripts": {
+    "bot": "node src/sr-bot.js",
+    "backtest": "node src/sr-backtest.js",
+    "sweep": "node src/sr-sweep.js",
+    "zones": "node src/zone-backtest.js",
+    "inspect": "node src/zone-inspect.js",
+    "lab": "node src/lab.js",
+    "viewer": "node src/server.js"
+  },
+  "engines": { "node": ">=20" }
+}

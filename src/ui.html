@@ -1,0 +1,513 @@
+<!DOCTYPE html>
+<html lang="sv">
+<head>
+<meta charset="utf-8">
+<title>SOL zones — backtest viewer</title>
+<style>
+  :root{
+    --bg:#06080b; --panel:#0c1016; --line:#161c25; --txt:#c8d3e0; --dim:#63707f;
+    --up:#22c79a; --dn:#ef5350; --accent:#4aa8ff; --warn:#f0b429;
+    --zone:rgba(120,144,180,.13); --zoneEdge:rgba(150,175,215,.45);
+  }
+  *{box-sizing:border-box}
+  html,body{margin:0;height:100%;background:var(--bg);color:var(--txt);
+    font:13px/1.45 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;overflow:hidden}
+  #app{display:grid;grid-template-rows:auto 1fr;height:100%}
+  header{border-bottom:1px solid var(--line);background:linear-gradient(180deg,#0d1219,#080b10)}
+  .bar{display:flex;align-items:center;gap:18px;padding:9px 14px;flex-wrap:wrap}
+  .brand{font-weight:700;letter-spacing:.14em;color:#fff;text-transform:uppercase;font-size:12px}
+  .brand span{color:var(--accent)}
+  .stat{display:flex;flex-direction:column;line-height:1.25}
+  .stat b{font-size:14px;font-weight:600;color:#fff}
+  .stat i{font-style:normal;font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.09em}
+  .pos{color:var(--up)!important}.neg{color:var(--dn)!important}
+  .ctrls{margin-left:auto;display:flex;gap:8px;align-items:center;flex-wrap:wrap}
+  label{font-size:10px;color:var(--dim);text-transform:uppercase;letter-spacing:.08em;
+    display:flex;flex-direction:column;gap:3px}
+  select,input{background:#0f151d;border:1px solid var(--line);color:var(--txt);
+    border-radius:5px;padding:4px 6px;font:12px ui-monospace,monospace;width:80px}
+  input:focus,select:focus{outline:none;border-color:var(--accent)}
+  button{background:var(--accent);border:0;color:#04121f;font-weight:700;border-radius:5px;
+    padding:7px 14px;cursor:pointer;font:12px ui-monospace,monospace;letter-spacing:.05em}
+  button:hover{filter:brightness(1.12)}
+  button:disabled{opacity:.5;cursor:wait}
+  main{display:grid;grid-template-columns:1fr 290px;min-height:0}
+  #chartwrap{position:relative;min-width:0;display:grid;grid-template-rows:1fr 84px}
+  canvas{display:block;width:100%;height:100%}
+  #eq{border-top:1px solid var(--line);background:#080b10}
+  aside{border-left:1px solid var(--line);background:var(--panel);display:grid;
+    grid-template-rows:auto 1fr;min-height:0}
+  .asideHead{padding:9px 12px;border-bottom:1px solid var(--line);display:flex;
+    justify-content:space-between;align-items:center}
+  .asideHead b{font-size:11px;letter-spacing:.1em;text-transform:uppercase;color:var(--dim)}
+  #list{overflow-y:auto;min-height:0}
+  .row{padding:7px 12px;border-bottom:1px solid #0f141b;cursor:pointer;display:grid;
+    grid-template-columns:1fr auto;gap:2px 8px;border-left:2px solid transparent}
+  .row:hover{background:#111823}
+  .row.sel{background:#132033;border-left-color:var(--accent)}
+  .row .d{font-size:10px;color:var(--dim)}
+  .row .r{font-weight:700;text-align:right}
+  .tag{font-size:9px;padding:1px 5px;border-radius:3px;letter-spacing:.06em;text-transform:uppercase}
+  .long{background:rgba(34,199,154,.16);color:var(--up)}
+  .short{background:rgba(239,83,80,.16);color:var(--dn)}
+  #tip{position:absolute;pointer-events:none;background:rgba(9,13,19,.96);
+    border:1px solid var(--line);border-radius:6px;padding:8px 10px;font-size:11px;
+    display:none;z-index:5;white-space:pre;box-shadow:0 8px 26px rgba(0,0,0,.6)}
+  #load{position:absolute;inset:0;display:grid;place-items:center;background:rgba(6,8,11,.9);
+    z-index:9;letter-spacing:.14em;text-transform:uppercase;font-size:11px;color:var(--dim)}
+  .hint{padding:7px 12px;font-size:10px;color:var(--dim);border-top:1px solid var(--line)}
+</style>
+</head>
+<body>
+<div id="app">
+  <header>
+    <div class="bar">
+      <div class="brand">SOL <span>zones</span></div>
+      <div class="stat"><b id="s_n">–</b><i>trades</i></div>
+      <div class="stat"><b id="s_win">–</b><i>win rate</i></div>
+      <div class="stat"><b id="s_be">–</b><i>breakeven</i></div>
+      <div class="stat"><b id="s_avg">–</b><i>avg R</i></div>
+      <div class="stat"><b id="s_gross">–</b><i>gross R</i></div>
+      <div class="stat"><b id="s_tot">–</b><i>total R</i></div>
+      <div class="stat"><b id="s_t">–</b><i>t-stat</i></div>
+      <div class="stat"><b id="s_dd">–</b><i>max DD</i></div>
+      <div class="ctrls">
+        <label>tf<select id="c_interval"><option>5m</option><option selected>15m</option><option>1h</option></select></label>
+        <label>units<select id="c_unit"><option value="pct">pct</option><option value="abs">abs</option></select></label>
+        
+        <label>minRR<input id="c_rr" type="number" step="0.1" value="0.5"></label>
+        <label>costBps<input id="c_cost" type="number" step="1" value="9"></label>
+        <label>bars<input id="c_limit" type="number" step="500" value="4000"></label>
+        <label>pivotPrd<input id="c_pivotk" type="number" step="1" value="10"></label>
+        <label>chWidth%<input id="c_chw" type="number" step="0.5" value="5"></label>
+        <label>maxLevels<input id="c_lv" type="number" step="1" value="6"></label>
+        <label>stop%<input id="c_stoppct" type="number" step="0.05" value="0.15"></label>
+        <label>maxRR<input id="c_maxrr" type="number" step="0.5" value="3"></label>
+        <label>regime<select id="c_regime">
+          <option value="adx">ADX</option>
+          <option value="centreShift">centre shift</option>
+          <option value="volatility">volatility</option>
+          <option value="off">off</option>
+        </select></label>
+        <label>adxMax<input id="c_adx" type="number" step="1" value="17"></label>
+        <label>approach<input id="c_appr" type="number" step="1" value="10"></label>
+        <label>zones<select id="c_zones">
+          <option value="live">live only</option>
+          <option value="candidates">live + candidates</option>
+          <option value="all">all (incl. dead)</option>
+          <option value="none">hide</option>
+        </select></label>
+        <button id="go">Run</button>
+      </div>
+    </div>
+  </header>
+  <main>
+    <div id="chartwrap">
+      <canvas id="cv"></canvas>
+      <canvas id="eq"></canvas>
+      <div id="tip"></div>
+      <div id="load">loading…</div>
+    </div>
+    <aside>
+      <div class="asideHead"><b>trades</b><span id="cnt" class="d"></span></div>
+      <div id="list"></div>
+      <div class="hint" id="rej" style="max-height:180px;overflow-y:auto"></div>
+      <div class="hint">scroll = zoom · drag = pan · J/K = prev/next trade · click a trade to jump</div>
+    </aside>
+  </main>
+</div>
+<script>
+const $ = (id) => document.getElementById(id);
+const cv = $('cv'), ctx = cv.getContext('2d');
+const eq = $('eq'), ectx = eq.getContext('2d');
+let D = null;                 // server payload
+let view = { start: 0, count: 320 };
+let sel = -1;
+let mouse = { x: -1, y: -1, in: false };
+
+const fmtT = (t) => new Intl.DateTimeFormat('sv-SE',
+  { timeZone:'Europe/Stockholm', month:'2-digit', day:'2-digit', hour:'2-digit', minute:'2-digit' })
+  .format(new Date(t));
+const f2 = (x) => (x >= 0 ? '+' : '') + x.toFixed(2);
+
+// ---------- data ----------
+async function load() {
+  $('go').disabled = true;
+  $('load').style.display = 'grid';
+  $('load').textContent = 'running backtest…';
+  const q = new URLSearchParams({
+    interval: $('c_interval').value,
+    unitMode: $('c_unit').value,
+    minRR: $('c_rr').value,
+    costBps: $('c_cost').value,
+    limit: $('c_limit').value,
+    pivotPeriod: $('c_pivotk').value,
+    channelWidthPct: $('c_chw').value,
+    maxLevels: $('c_lv').value,
+    stopPct: $('c_stoppct').value,
+    maxRR: $('c_maxrr').value,
+    regimeMethod: $('c_regime').value,
+    adxThreshold: $('c_adx').value,
+    approachBars: $('c_appr').value,
+  });
+  try {
+    const res = await fetch('/api/run?' + q);
+    D = await res.json();
+    if (D.error) throw new Error(D.error);
+    view.count = Math.min(320, D.candles.length);
+    view.start = Math.max(0, D.candles.length - view.count);
+    sel = -1;
+    paintStats(); paintList(); draw(); drawEquity();
+    $('load').style.display = 'none';
+  } catch (e) {
+    $('load').textContent = 'error: ' + e.message;
+  }
+  $('go').disabled = false;
+}
+
+function paintStats() {
+  const s = D.statsShown.n ? D.statsShown : D.statsAll;
+  const sign = (el, v, txt) => { el.textContent = txt; el.className = v > 0 ? 'pos' : v < 0 ? 'neg' : ''; };
+  $('s_n').textContent = s.n ?? 0;
+  $('s_win').textContent = (s.winRate ?? 0).toFixed(1) + '%';
+  $('s_be').textContent = (s.breakeven ?? 0).toFixed(1) + '%';
+  sign($('s_avg'), s.avgR ?? 0, f2(s.avgR ?? 0) + 'R');
+  sign($('s_gross'), s.grossR ?? 0, f2(s.grossR ?? 0) + 'R');
+  sign($('s_tot'), s.totalR ?? 0, f2(s.totalR ?? 0) + 'R');
+  sign($('s_t'), s.tStat ?? 0, (s.tStat ?? 0).toFixed(2));
+  $('s_dd').textContent = '-' + (s.maxDD ?? 0).toFixed(1) + 'R';
+  $('cnt').textContent = D.trades.length + ' shown / ' + D.statsAll.n + ' total';
+  const rj = Object.entries(D.rejects || {}).sort((a, b) => b[1] - a[1]);
+  const tot = rj.reduce((a, [, v]) => a + v, 0);
+  $('rej').innerHTML = '<b style="color:#8c99a8">why signals were rejected (' + tot + ')</b><br>' +
+    rj.map(([k, v]) => '<span style="color:#c8d3e0">' + v + '</span> ' + k).join('<br>');
+}
+
+function paintList() {
+  const el = $('list');
+  el.innerHTML = '';
+  D.trades.slice().reverse().forEach((t) => {
+    const i = D.trades.indexOf(t);
+    const d = document.createElement('div');
+    d.className = 'row' + (i === sel ? ' sel' : '');
+    d.dataset.i = i;
+    d.innerHTML =
+      '<span class="tag ' + t.dir + '">' + t.dir + '</span>' +
+      '<span class="r ' + (t.r > 0 ? 'pos' : 'neg') + '">' + f2(t.r) + 'R</span>' +
+      '<span class="d">' + fmtT(t.tEntry) + ' · ' + t.result + '</span>' +
+      '<span class="d" style="text-align:right">rr ' + t.rr.toFixed(2) + '</span>';
+    d.onclick = () => focusTrade(i);
+    el.appendChild(d);
+  });
+}
+
+function focusTrade(i) {
+  sel = i;
+  const t = D.trades[i];
+  const span = Math.max(t.iExit - t.i, 8);
+  view.count = Math.max(60, Math.min(D.candles.length, Math.round(span * 5)));
+  view.start = Math.max(0, Math.min(D.candles.length - view.count,
+    Math.round((t.i + t.iExit) / 2 - view.count / 2)));
+  paintList(); draw(); drawEquity();
+  const row = document.querySelector('.row.sel');
+  if (row) row.scrollIntoView({ block: 'nearest' });
+}
+
+// ---------- chart ----------
+const PADR = 66, PADB = 22, PADT = 10;
+
+function fit(c) {
+  const r = c.getBoundingClientRect(), dpr = window.devicePixelRatio || 1;
+  c.width = Math.max(1, Math.round(r.width * dpr));
+  c.height = Math.max(1, Math.round(r.height * dpr));
+  const g = c.getContext('2d');
+  g.setTransform(dpr, 0, 0, dpr, 0, 0);
+  return { w: r.width, h: r.height };
+}
+
+function visible() {
+  const s = Math.max(0, Math.floor(view.start));
+  const e = Math.min(D.candles.length, s + Math.round(view.count));
+  return { s, e };
+}
+
+function draw() {
+  if (!D) return;
+  const { w, h } = fit(cv);
+  ctx.clearRect(0, 0, w, h);
+  const { s, e } = visible();
+  const cs = D.candles;
+  if (e <= s) return;
+
+  let lo = Infinity, hi = -Infinity;
+  for (let i = s; i < e; i++) { if (cs[i].l < lo) lo = cs[i].l; if (cs[i].h > hi) hi = cs[i].h; }
+  // keep the selected trade's stop and target on screen
+  if (sel >= 0) {
+    const t = D.trades[sel];
+    if (t.iExit >= s && t.i < e) {
+      lo = Math.min(lo, t.stop, t.tzLo != null ? t.tzLo : t.stop);
+      hi = Math.max(hi, t.target, t.tzHi != null ? t.tzHi : t.target);
+    }
+  }
+  const pad = (hi - lo) * 0.08 || 1;
+  lo -= pad; hi += pad;
+
+  const cw = w - PADR, ch = h - PADB - PADT;
+  const X = (i) => ((i - s) / (e - s)) * cw;
+  const Y = (p) => PADT + ((hi - p) / (hi - lo)) * ch;
+  const bw = Math.max(1, (cw / (e - s)) * 0.68);
+
+  // grid + price axis
+  ctx.font = '10px ui-monospace,monospace';
+  ctx.strokeStyle = '#141a23'; ctx.fillStyle = '#5b6877'; ctx.lineWidth = 1;
+  const steps = 8;
+  for (let k = 0; k <= steps; k++) {
+    const p = lo + ((hi - lo) * k) / steps, y = Math.round(Y(p)) + .5;
+    ctx.beginPath(); ctx.moveTo(0, y); ctx.lineTo(cw, y); ctx.stroke();
+    ctx.fillText(p.toFixed(3), cw + 7, y + 3);
+  }
+  // time axis
+  const tick = Math.max(1, Math.round((e - s) / 7));
+  for (let i = s; i < e; i += tick) {
+    const x = Math.round(X(i)) + .5;
+    ctx.strokeStyle = '#10151d';
+    ctx.beginPath(); ctx.moveTo(x, PADT); ctx.lineTo(x, PADT + ch); ctx.stroke();
+    ctx.fillStyle = '#5b6877';
+    ctx.fillText(fmtT(cs[i].t), x + 3, h - 7);
+  }
+
+  // locked ranges — the pair the bot committed to, and for how long
+  for (const rg of (D.ranges || [])) {
+    if (rg.iEnd < s || rg.iStart > e) continue;
+    const x0 = X(Math.max(rg.iStart, s)), x1 = X(Math.min(rg.iEnd, e - 1));
+    const yTop = Y(rg.hiHi), yBot = Y(rg.loLo);
+    ctx.fillStyle = 'rgba(74,168,255,.055)';
+    ctx.fillRect(x0, yTop, Math.max(2, x1 - x0), Math.max(2, yBot - yTop));
+    ctx.strokeStyle = 'rgba(74,168,255,.30)';
+    ctx.setLineDash([5, 4]);
+    ctx.strokeRect(x0, yTop, Math.max(2, x1 - x0), Math.max(2, yBot - yTop));
+    ctx.setLineDash([]);
+    if (x1 - x0 > 110) {
+      ctx.fillStyle = 'rgba(120,180,255,.75)';
+      ctx.fillText('range locked · ' + rg.seq + ' · ' + rg.why, x0 + 6, yTop + 12);
+    }
+  }
+
+  // zones
+  const zmode = $('c_zones').value;
+  const lastIdx = D.candles.length - 1;
+  for (const z of D.zones) {
+    if (zmode === 'none') break;
+    const aliveAtEnd = z.iEnd >= lastIdx;
+    if (zmode === 'live' && (!aliveAtEnd || z.active === false)) continue;
+    if (zmode === 'candidates' && !aliveAtEnd) continue;
+    if (z.iEnd < s || z.iStart > e) continue;
+    ctx.globalAlpha = aliveAtEnd ? 1 : 0.45;
+    const x0 = X(Math.max(z.iStart, s));
+    const x1 = X(Math.min(aliveAtEnd ? e - 1 : z.iEnd, e - 1));
+    const yh = Y(z.hi), yl = Y(z.lo);
+    ctx.fillStyle = 'var(--zone)';
+    // candidate clusters that never became tradeable are drawn faintly, so a
+    // consolidation with no bands shows WHY: either there are no wick clusters
+    // there at all, or there are and they never cleared minWicks
+    ctx.fillStyle = z.active === false ? 'rgba(200,140,90,.07)' : 'rgba(120,144,180,.13)';
+    ctx.fillRect(x0, yh, Math.max(2, x1 - x0), Math.max(1, yl - yh));
+    ctx.strokeStyle = z.active === false ? 'rgba(210,150,95,.30)' : 'rgba(150,175,215,.40)';
+    ctx.setLineDash([4, 4]);
+    ctx.beginPath();
+    ctx.moveTo(x0, (yh + yl) / 2); ctx.lineTo(x1, (yh + yl) / 2);
+    ctx.stroke();
+    ctx.setLineDash([]);
+    if (x1 - x0 > 90) {
+      ctx.fillStyle = 'rgba(160,185,220,.55)';
+      ctx.fillStyle = z.active === false ? 'rgba(215,160,105,.6)' : 'rgba(160,185,220,.55)';
+      ctx.fillText(z.side + ' · ' + z.wicks + 'w' + (z.active === false ? ' — ' + z.reason : ''), x0 + 5, yh - 4);
+    }
+    ctx.globalAlpha = 1;
+  }
+
+  // trades
+  D.trades.forEach((t, idx) => {
+    if (t.iExit < s || t.i > e) return;
+    const isSel = idx === sel;
+    const xe = X(t.i), xx = X(t.iExit);
+    const col = t.result === 'target' ? '#22c79a' : t.result === 'stop' ? '#ef5350' : '#8892a0';
+    ctx.globalAlpha = isSel ? 1 : 0.75;
+
+    // risk / reward bands for the selected trade
+    if (isSel) {
+      // the band it aimed at, drawn even when it has since died and the
+      // display is set to live-only — otherwise the target looks like it
+      // points at nothing
+      if (t.tzLo != null) {
+        ctx.fillStyle = 'rgba(74,168,255,.12)';
+        ctx.fillRect(xe, Y(t.tzHi), Math.max(4, xx - xe), Math.max(2, Y(t.tzLo) - Y(t.tzHi)));
+        ctx.strokeStyle = 'rgba(74,168,255,.5)'; ctx.setLineDash([2, 3]);
+        ctx.strokeRect(xe, Y(t.tzHi), Math.max(4, xx - xe), Math.max(2, Y(t.tzLo) - Y(t.tzHi)));
+        ctx.setLineDash([]);
+      }
+      ctx.fillStyle = 'rgba(34,199,154,.10)';
+      ctx.fillRect(xe, Math.min(Y(t.target), Y(t.entry)), Math.max(3, xx - xe), Math.abs(Y(t.target) - Y(t.entry)));
+      ctx.fillStyle = 'rgba(239,83,80,.10)';
+      ctx.fillRect(xe, Math.min(Y(t.stop), Y(t.entry)), Math.max(3, xx - xe), Math.abs(Y(t.stop) - Y(t.entry)));
+    }
+    ctx.setLineDash([3, 3]);
+    ctx.lineWidth = 1;
+    ctx.strokeStyle = 'rgba(34,199,154,.7)';
+    ctx.beginPath(); ctx.moveTo(xe, Y(t.target)); ctx.lineTo(xx, Y(t.target)); ctx.stroke();
+    ctx.strokeStyle = 'rgba(239,83,80,.7)';
+    ctx.beginPath(); ctx.moveTo(xe, Y(t.stop)); ctx.lineTo(xx, Y(t.stop)); ctx.stroke();
+    ctx.setLineDash([]);
+
+    ctx.strokeStyle = col; ctx.lineWidth = isSel ? 2 : 1.2;
+    ctx.beginPath(); ctx.moveTo(xe, Y(t.entry)); ctx.lineTo(xx, Y(t.exit)); ctx.stroke();
+
+    // entry marker: triangle pointing the way the trade was taken
+    const ye = Y(t.entry), up = t.dir === 'long', sz = isSel ? 7 : 5;
+    ctx.fillStyle = up ? '#4aa8ff' : '#f0b429';
+    ctx.beginPath();
+    if (up) { ctx.moveTo(xe, ye - sz); ctx.lineTo(xe - sz, ye + sz); ctx.lineTo(xe + sz, ye + sz); }
+    else { ctx.moveTo(xe, ye + sz); ctx.lineTo(xe - sz, ye - sz); ctx.lineTo(xe + sz, ye - sz); }
+    ctx.closePath(); ctx.fill();
+
+    ctx.fillStyle = col;
+    ctx.beginPath(); ctx.arc(xx, Y(t.exit), isSel ? 4.5 : 3, 0, 7); ctx.fill();
+    ctx.globalAlpha = 1;
+  });
+
+  // candles on top
+  for (let i = s; i < e; i++) {
+    const c = cs[i], x = X(i) + (cw / (e - s)) / 2;
+    const green = c.c >= c.o;
+    ctx.strokeStyle = green ? '#22c79a' : '#ef5350';
+    ctx.fillStyle = green ? 'rgba(34,199,154,.85)' : 'rgba(239,83,80,.85)';
+    ctx.lineWidth = 1;
+    ctx.beginPath();
+    ctx.moveTo(Math.round(x) + .5, Y(c.h)); ctx.lineTo(Math.round(x) + .5, Y(c.l));
+    ctx.stroke();
+    const y0 = Y(Math.max(c.o, c.c)), y1 = Y(Math.min(c.o, c.c));
+    ctx.fillRect(x - bw / 2, y0, bw, Math.max(1, y1 - y0));
+  }
+
+  // crosshair
+  if (mouse.in && mouse.x < cw) {
+    ctx.strokeStyle = 'rgba(120,140,165,.45)';
+    ctx.setLineDash([3, 4]);
+    ctx.beginPath(); ctx.moveTo(mouse.x, PADT); ctx.lineTo(mouse.x, PADT + ch); ctx.stroke();
+    ctx.beginPath(); ctx.moveTo(0, mouse.y); ctx.lineTo(cw, mouse.y); ctx.stroke();
+    ctx.setLineDash([]);
+    const p = hi - ((mouse.y - PADT) / ch) * (hi - lo);
+    ctx.fillStyle = '#0d1219'; ctx.fillRect(cw, mouse.y - 8, PADR, 16);
+    ctx.fillStyle = '#c8d3e0'; ctx.fillText(p.toFixed(3), cw + 7, mouse.y + 3);
+  }
+}
+
+function drawEquity() {
+  if (!D) return;
+  const { w, h } = fit(eq);
+  ectx.clearRect(0, 0, w, h);
+  const ts = D.trades;
+  if (!ts.length) return;
+  let cum = 0; const pts = ts.map((t) => (cum += t.r));
+  const lo = Math.min(0, ...pts), hi = Math.max(0, ...pts);
+  const X = (i) => (i / Math.max(1, pts.length - 1)) * (w - PADR);
+  const Y = (v) => 12 + ((hi - v) / ((hi - lo) || 1)) * (h - 26);
+
+  ectx.strokeStyle = '#1b2230'; ectx.lineWidth = 1;
+  ectx.beginPath(); ectx.moveTo(0, Y(0)); ectx.lineTo(w - PADR, Y(0)); ectx.stroke();
+
+  const grad = ectx.createLinearGradient(0, 0, 0, h);
+  grad.addColorStop(0, cum >= 0 ? 'rgba(34,199,154,.30)' : 'rgba(239,83,80,.30)');
+  grad.addColorStop(1, 'rgba(0,0,0,0)');
+  ectx.beginPath();
+  ectx.moveTo(0, Y(0));
+  pts.forEach((v, i) => ectx.lineTo(X(i), Y(v)));
+  ectx.lineTo(X(pts.length - 1), Y(0));
+  ectx.closePath(); ectx.fillStyle = grad; ectx.fill();
+
+  ectx.beginPath();
+  pts.forEach((v, i) => (i ? ectx.lineTo(X(i), Y(v)) : ectx.moveTo(X(i), Y(v))));
+  ectx.strokeStyle = cum >= 0 ? '#22c79a' : '#ef5350';
+  ectx.lineWidth = 1.6; ectx.stroke();
+
+  if (sel >= 0 && sel < pts.length) {
+    ectx.fillStyle = '#4aa8ff';
+    ectx.beginPath(); ectx.arc(X(sel), Y(pts[sel]), 4, 0, 7); ectx.fill();
+  }
+  ectx.font = '10px ui-monospace,monospace';
+  ectx.fillStyle = '#63707f';
+  ectx.fillText('equity  ' + f2(cum) + 'R over ' + pts.length + ' trades', 6, 12);
+}
+
+// ---------- interaction ----------
+cv.addEventListener('wheel', (ev) => {
+  if (!D) return;
+  ev.preventDefault();
+  const r = cv.getBoundingClientRect();
+  const frac = (ev.clientX - r.left) / (r.width - PADR);
+  const k = ev.deltaY > 0 ? 1.15 : 1 / 1.15;
+  const nc = Math.max(30, Math.min(D.candles.length, Math.round(view.count * k)));
+  const anchor = view.start + frac * view.count;
+  view.start = Math.max(0, Math.min(D.candles.length - nc, Math.round(anchor - frac * nc)));
+  view.count = nc;
+  draw();
+}, { passive: false });
+
+let drag = null;
+cv.addEventListener('mousedown', (ev) => { drag = { x: ev.clientX, s: view.start }; });
+window.addEventListener('mouseup', () => { drag = null; });
+window.addEventListener('mousemove', (ev) => {
+  const r = cv.getBoundingClientRect();
+  mouse.x = ev.clientX - r.left; mouse.y = ev.clientY - r.top;
+  mouse.in = mouse.x >= 0 && mouse.x <= r.width && mouse.y >= 0 && mouse.y <= r.height;
+  if (drag && D) {
+    const perPx = view.count / (r.width - PADR);
+    view.start = Math.max(0, Math.min(D.candles.length - view.count,
+      Math.round(drag.s - (ev.clientX - drag.x) * perPx)));
+  }
+  if (D) { draw(); hover(ev); }
+});
+cv.addEventListener('mouseleave', () => { mouse.in = false; $('tip').style.display = 'none'; draw(); });
+
+function hover(ev) {
+  const tip = $('tip');
+  const r = cv.getBoundingClientRect();
+  const { s, e } = visible();
+  const cw = r.width - PADR;
+  const idx = s + Math.round(((ev.clientX - r.left) / cw) * (e - s));
+  const near = D.trades.find((t) => Math.abs(t.i - idx) <= Math.max(1, (e - s) / 120));
+  if (near) {
+    tip.style.display = 'block';
+    tip.style.left = Math.min(r.width - 220, ev.clientX - r.left + 14) + 'px';
+    tip.style.top = (ev.clientY - r.top + 14) + 'px';
+    tip.textContent =
+      near.dir.toUpperCase() + '  ' + near.result + '  ' + f2(near.r) + 'R\n' +
+      'entry  ' + near.entry.toFixed(4) + '\n' +
+      'stop   ' + near.stop.toFixed(4) + '\n' +
+      'target ' + near.target.toFixed(4) + '\n' +
+      'zone   ' + near.zoneLo.toFixed(4) + ' .. ' + near.zoneHi.toFixed(4) + '\n' +
+      'rr ' + near.rr.toFixed(2) + '   ' + near.bars + ' bars\n' + fmtT(near.tEntry);
+  } else if (D.barReasons && D.barReasons[idx]) {
+    tip.style.display = 'block';
+    tip.style.left = Math.min(r.width - 220, ev.clientX - r.left + 14) + 'px';
+    tip.style.top = (ev.clientY - r.top + 14) + 'px';
+    tip.textContent = 'no trade here:\n' + D.barReasons[idx];
+  } else tip.style.display = 'none';
+}
+
+window.addEventListener('keydown', (ev) => {
+  if (!D) return;
+  if (ev.key === 'j' || ev.key === 'J') focusTrade(Math.max(0, sel - 1));
+  if (ev.key === 'k' || ev.key === 'K') focusTrade(Math.min(D.trades.length - 1, sel + 1));
+  if (ev.key === 'ArrowLeft') { view.start = Math.max(0, view.start - Math.round(view.count / 8)); draw(); }
+  if (ev.key === 'ArrowRight') {
+    view.start = Math.min(D.candles.length - view.count, view.start + Math.round(view.count / 8)); draw();
+  }
+});
+window.addEventListener('resize', () => { draw(); drawEquity(); });
+$('c_zones').onchange = () => draw();
+$('go').onclick = load;
+load();
+</script>
+</body>
+</html>
