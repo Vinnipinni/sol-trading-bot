@@ -14,7 +14,7 @@ trade back towards the other edge.
 
 A level is a price the market has bounced off more than once. Swing pivots are
 clustered into levels, levels are kept alive as long as price keeps respecting
-them, and a level that price closes decisively through flips role — broken
+them, and a level that price closes decisively through flips role broken
 resistance becomes support.
 
 ## Not reading the future
@@ -48,7 +48,7 @@ src/server.js       localhost:3000 chart viewer, no dependencies
 
 ## The lab
 
-`npm run lab` throws hundreds of thousands of random trades at the history —
+`npm run lab` throws hundreds of thousands of random trades at the history
 random direction, stop, target and hold limit — records what the market looked
 like at each entry, and asks what the profitable ones had in common.
 
@@ -65,7 +65,7 @@ Results render to `reports/lab.html`.
 
 ## Risk limits
 
-`src/constants.js` holds absolute ceilings — max risk per trade, a daily loss
+`src/constants.js` holds absolute ceilings, max risk per trade, a daily loss
 circuit breaker, a drawdown kill switch, and a staleness check that blocks new
 entries when the data feed goes quiet. They live in code rather than config on
 purpose: changing them takes an edit and a commit, not a mistyped number at 2am.
